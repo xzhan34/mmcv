@@ -58,6 +58,31 @@ def _init_dist_pytorch(backend: str, **kwargs):
             rank=rank,
             world_size=int(os.environ['WORLD_SIZE']),
             **kwargs)
+    elif hasattr(torch, 'xpu') and torch.xpu.is_available():
+        num_gpus = torch.xpu.device_count()
+        torch.xpu.set_device(rank % num_gpus)
+        # Prefer oneCCL on XPU, but if it's not registered in this PyTorch
+        # build (Backend.backend_type_map), fall back to 'gloo' to avoid
+        # crashing with an unknown backend. This keeps behavior working
+        # in environments where oneCCL bindings are not installed.
+        if backend == 'nccl':
+            preferred = 'ccl'
+        else:
+            preferred = backend
+
+        # Check if preferred backend is available in this PyTorch build
+        try:
+            backend_map = dist.Backend.backend_type_map
+        except Exception:
+            backend_map = {}
+
+        if preferred == 'ccl' and 'ccl' not in backend_map:
+            # oneCCL not available; warn and fall back to gloo
+            import warnings
+            warnings.warn("oneCCL (ccl) backend not available in this PyTorch build; falling back to 'gloo'.")
+            preferred = 'gloo'
+
+        dist.init_process_group(backend=preferred, **kwargs)
     else:
         num_gpus = torch.cuda.device_count()
         torch.cuda.set_device(rank % num_gpus)

@@ -34,6 +34,20 @@ class MMDataParallel(DataParallel):
     def __init__(self, *args, dim=0, **kwargs):
         super().__init__(*args, dim=dim, **kwargs)
         self.dim = dim
+        # Check if model is on XPU
+        self._xpu_mode = False
+        if hasattr(self, 'module'):
+            try:
+                import torch
+                # Check if any parameter is on XPU
+                for p in self.module.parameters():
+                    if hasattr(torch, 'xpu') and p.device.type == 'xpu':
+                        self._xpu_mode = True
+                        # Force device_ids to None for XPU to avoid GPU scatter path
+                        self.device_ids = None
+                        break
+            except Exception:
+                pass
 
     def forward(self, *inputs, **kwargs):
         """Override the original forward function.
@@ -45,6 +59,22 @@ class MMDataParallel(DataParallel):
             # We add the following line thus the module could gather and
             # convert data containers as those in GPU inference
             inputs, kwargs = self.scatter(inputs, kwargs, [-1])
+            # If model is on XPU, move inputs/kwargs to XPU
+            if self._xpu_mode:
+                import torch
+                def to_xpu(obj):
+                    if isinstance(obj, torch.Tensor):
+                        return obj.to('xpu')
+                    elif isinstance(obj, dict):
+                        return {k: to_xpu(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [to_xpu(item) for item in obj]
+                    elif isinstance(obj, tuple):
+                        return tuple(to_xpu(item) for item in obj)
+                    else:
+                        return obj
+                inputs = tuple(to_xpu(inp) for inp in inputs)
+                kwargs = tuple(to_xpu(kw) for kw in kwargs)
             return self.module(*inputs[0], **kwargs[0])
         else:
             return super().forward(*inputs, **kwargs)
@@ -57,6 +87,22 @@ class MMDataParallel(DataParallel):
             # We add the following line thus the module could gather and
             # convert data containers as those in GPU inference
             inputs, kwargs = self.scatter(inputs, kwargs, [-1])
+            # If model is on XPU, move inputs/kwargs to XPU
+            if self._xpu_mode:
+                import torch
+                def to_xpu(obj):
+                    if isinstance(obj, torch.Tensor):
+                        return obj.to('xpu')
+                    elif isinstance(obj, dict):
+                        return {k: to_xpu(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [to_xpu(item) for item in obj]
+                    elif isinstance(obj, tuple):
+                        return tuple(to_xpu(item) for item in obj)
+                    else:
+                        return obj
+                inputs = tuple(to_xpu(inp) for inp in inputs)
+                kwargs = tuple(to_xpu(kw) for kw in kwargs)
             return self.module.train_step(*inputs[0], **kwargs[0])
 
         assert len(self.device_ids) == 1, \
@@ -79,6 +125,22 @@ class MMDataParallel(DataParallel):
             # We add the following line thus the module could gather and
             # convert data containers as those in GPU inference
             inputs, kwargs = self.scatter(inputs, kwargs, [-1])
+            # If model is on XPU, move inputs/kwargs to XPU
+            if self._xpu_mode:
+                import torch
+                def to_xpu(obj):
+                    if isinstance(obj, torch.Tensor):
+                        return obj.to('xpu')
+                    elif isinstance(obj, dict):
+                        return {k: to_xpu(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [to_xpu(item) for item in obj]
+                    elif isinstance(obj, tuple):
+                        return tuple(to_xpu(item) for item in obj)
+                    else:
+                        return obj
+                inputs = tuple(to_xpu(inp) for inp in inputs)
+                kwargs = tuple(to_xpu(kw) for kw in kwargs)
             return self.module.val_step(*inputs[0], **kwargs[0])
 
         assert len(self.device_ids) == 1, \

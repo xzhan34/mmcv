@@ -66,7 +66,9 @@ class Scatter:
         streams = None
         if input_device == -1 and target_gpus != [-1]:
             # Perform CPU to GPU copies in a background stream
-            streams = [_get_stream(device) for device in target_gpus]
+            # Convert integer device IDs to device objects for _get_stream
+            streams = [_get_stream(torch.device('cuda', device) if isinstance(device, int) else device)
+                      for device in target_gpus]
 
         outputs = scatter(input, target_gpus, streams)
         # Synchronize with the copy stream
